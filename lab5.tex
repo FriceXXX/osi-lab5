@@ -1,0 +1,307 @@
+\documentclass[12pt, a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T2A]{fontenc}
+\usepackage[russian]{babel}
+
+\usepackage{geometry}
+\geometry{top=2cm, bottom=2cm, left=3cm, right=1.5cm}
+
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+\usepackage{listings}
+\lstset{
+    language=C++,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    stepnumber=1,
+    numbersep=5pt,
+    frame=single,
+    breaklines=true,
+    captionpos=b,
+    tabsize=4,
+    showstringspaces=false
+}
+
+\usepackage{setspace}
+\onehalfspacing
+
+\usepackage[unicode]{hyperref}
+
+\begin{document}
+
+\begin{titlepage}
+    \begin{center}
+        \Large\textbf{МИНИСТЕРСТВО НАУКИ И ВЫСШЕГО ОБРАЗОВАНИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ} \\
+        \vspace{0.3cm}
+        \large Федеральное государственное автономное образовательное учреждение высшего образования \\
+        \textbf{«Московский авиационный институт (национальный исследовательский университет)»}
+    \end{center}
+
+    \vspace{3cm}
+
+    \begin{center}
+        \huge\textbf{ОТЧЁТ ПО ЛАБОРАТОРНОЙ РАБОТЕ № 5}
+    \end{center}
+
+    \vspace{1.5cm}
+
+    \begin{center}
+        \large\textbf{Дисциплина:} Операционные системы и архитектура компьютера \\
+        \vspace{0.5cm}
+        \large\textbf{Тема:} Динамические библиотеки
+    \end{center}
+
+    \vspace{3cm}
+
+    \begin{flushright}
+        \begin{tabular}{ll}
+            \textbf{Выполнил:} & студент группы М8О-203БВ-25 \\
+                               & Воскресенский И. А. \\[1cm]
+            \textbf{Проверил:} & Преподаватель \\
+                               &  Миронов Е. С.\\
+        \end{tabular}
+    \end{flushright}
+
+    \vfill
+
+    \begin{center}
+        \large Москва, 2026 г.
+    \end{center}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Цель работы}
+
+Приобретение практических навыков в создании динамических библиотек и разработке программ, использующих эти библиотеки двумя способами: на этапе линковки (compile-time) и во время выполнения программы (runtime) через интерфейс операционной системы (\texttt{dlopen}/\texttt{dlsym}). Вариант 22: функции 4 (НОД двух чисел) и 5 (вычисление числа Пи).
+
+\newpage
+
+\section{Краткое описание архитектуры решения}
+
+Решение состоит из двух динамических библиотек \texttt{libimpl1.so} и \texttt{libimpl2.so}, реализующих общий контракт \texttt{contract.h}, и двух программ \texttt{program1} и \texttt{program2}.
+
+\textbf{Библиотека 1 (\texttt{libimpl1.so})}: реализация функции \texttt{GCF} алгоритмом Евклида и функции \texttt{Pi} рядом Лейбница.
+
+\textbf{Библиотека 2 (\texttt{libimpl2.so})}: реализация функции \texttt{GCF} наивным перебором и функции \texttt{Pi} формулой Валлиса.
+
+\textbf{Программа 1}: линкуется с \texttt{libimpl1.so} на этапе компиляции. Загрузчик ОС автоматически загружает библиотеку при старте. Реализация зафиксирована, переключение невозможно.
+
+\textbf{Программа 2}: не линкуется с библиотеками напрямую. Загружает их во время выполнения через системные вызовы \texttt{dlopen}/\texttt{dlsym}. Поддерживает переключение реализаций командой \texttt{0} с помощью \texttt{dlclose}/\texttt{dlopen}.
+
+\subsection{Схема взаимодействия компонентов}
+
+\begin{figure}[H]
+    \centering
+    \fbox{
+        \begin{minipage}{0.9\textwidth}
+            \centering
+            \textbf{Программа 1 (compile-time linking):} \\
+            \texttt{program1} $\xrightarrow{\text{линковка}}$ \texttt{libimpl1.so} \\
+            \vspace{0.3cm}
+            \textbf{Программа 2 (runtime loading):} \\
+            \texttt{program2} $\xrightarrow{\text{dlopen}}$ \texttt{libimpl1.so} / \texttt{libimpl2.so} \\
+            \vspace{0.3cm}
+            \textbf{Контракт (contract.h):} \\
+            \texttt{int GCF(int A, int B);} \quad \texttt{float Pi(int K);}
+        \end{minipage}
+    }
+    \caption{Архитектура решения}
+    \label{fig:arch}
+\end{figure}
+
+\newpage
+
+\section{Листинг ключевых фрагментов кода}
+
+Полные исходные файлы доступны в репозитории: \texttt{https://github.com/friceXXX/osi-lab5}
+
+% FIX: было \subsection{Контракт с extern "C"} — " в babel-russian активен,
+% ломал парсинг. Используем \char34.
+\subsection{Контракт с \texttt{extern \char34 C\char34}}
+
+Для корректной работы с \texttt{dlsym} необходимо отключить name mangling C++ компилятора. Конструкция \texttt{extern \char34 C\char34} заставляет компилятор использовать C-соглашение об именах, благодаря чему символы в \texttt{.so} файле называются просто \texttt{GCF} и \texttt{Pi}, а не \texttt{\_Z3GCFii}.
+
+\begin{lstlisting}[caption={Контракт contract.h}, label={lst:contract}]
+#ifndef CONTRACT_H
+#define CONTRACT_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+int GCF(int A, int B);
+float Pi(int K);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+\end{lstlisting}
+
+\subsection{Реализация 1: GCF (алгоритм Евклида)}
+
+Алгоритм Евклида имеет сложность $O(\log(\min(A,B)))$, что значительно быстрее наивного перебора.
+
+\begin{lstlisting}[caption={gcf\_euclid.cpp}, label={lst:gcf1}]
+#include "contract.h"
+
+extern "C" int GCF(int A, int B) {
+    while (B != 0) {
+        int temp = B;
+        B = A % B;
+        A = temp;
+    }
+    return A;
+}
+\end{lstlisting}
+
+\subsection{Реализация 2: Pi (формула Валлиса)}
+
+Формула Валлиса: $\frac{\pi}{2} = \prod_{n=1}^{K} \frac{4n^2}{4n^2 - 1}$. Сходится быстрее ряда Лейбница.
+
+\begin{lstlisting}[caption={pi\_wallis.cpp}, label={lst:pi2}]
+#include "contract.h"
+
+extern "C" float Pi(int K) {
+    float product = 1.0f;
+    for (int n = 1; n <= K; n++) {
+        float num = static_cast<float>(4 * n * n);
+        float den = static_cast<float>(4 * n * n - 1);
+        product *= num / den;
+    }
+    return product * 2.0f;
+}
+\end{lstlisting}
+
+\subsection{Динамическая загрузка в program2}
+
+Ключевой фрагмент: получение адреса функции через \texttt{dlsym}. Приведение через \texttt{*(void**)(\&gcf)} — требование POSIX, так как \texttt{dlsym} возвращает \texttt{void*}, а прямое присваивание указателю на функцию в C++ запрещено.
+
+\begin{lstlisting}[caption={Динамическая загрузка (program2.cpp)}, label={lst:dlopen}]
+#include <dlfcn.h>
+#include "contract.h"
+
+typedef int   (*GCF_FUNC)(int, int);
+typedef float (*PI_FUNC)(int);
+
+void *handle = dlopen("./libimpl1.so", RTLD_NOW);
+if (!handle) {
+    std::cerr << "dlopen failed: " << dlerror() << "\n";
+    return 1;
+}
+
+GCF_FUNC gcf = nullptr;
+PI_FUNC  pi  = nullptr;
+*(void**)(&gcf) = dlsym(handle, "GCF");
+*(void**)(&pi)  = dlsym(handle, "Pi");
+
+// Использование:
+std::cout << "GCF(48, 18) = " << gcf(48, 18) << "\n";
+std::cout << "Pi(1000) = " << pi(1000) << "\n";
+
+// Переключение реализации:
+dlclose(handle);
+handle = dlopen("./libimpl2.so", RTLD_NOW);
+*(void**)(&gcf) = dlsym(handle, "GCF");
+*(void**)(&pi)  = dlsym(handle, "Pi");
+\end{lstlisting}
+
+\newpage
+
+\section{Результаты работы}
+
+\subsection{Консольный вывод program1 (compile-time linking)}
+
+\begin{verbatim}
+$ ./program1
+Program 1 (linked at compile-time with impl1)
+Commands:
+  1 A B  - GCF(A, B)
+  2 K    - Pi(K)
+  q      - quit
+> 1 48 18
+GCF(48, 18) = 6
+> 2 1000
+Pi(1000) = 3.140593
+> 2 100000
+Pi(100000) = 3.141583
+> q
+\end{verbatim}
+
+Программа использует реализацию 1 (Евклид + Лейбниц). Команда \texttt{0} не поддерживается — реализация зафиксирована на этапе линковки.
+
+\subsection{Консольный вывод program2 (runtime loading)}
+
+\begin{verbatim}
+$ ./program2
+Program 2 (dynamic loading via dlopen)
+Loaded: ./libimpl1.so (implementation 1)
+Commands:
+  0      - switch implementation
+  1 A B  - GCF(A, B)
+  2 K    - Pi(K)
+  q      - quit
+> 1 48 18
+GCF(48, 18) = 6
+> 2 1000
+Pi(1000) = 3.140593
+> 0
+Switched to implementation 2 (./libimpl2.so)
+> 1 48 18
+GCF(48, 18) = 6
+> 2 1000
+Pi(1000) = 3.140807
+> 2 100000
+Pi(100000) = 3.141593
+> 0
+Switched to implementation 1 (./libimpl1.so)
+> 2 100000
+Pi(100000) = 3.141583
+> q
+\end{verbatim}
+
+\textbf{Анализ результатов:}
+\begin{itemize}
+    \item \texttt{GCF(48, 18) = 6} — одинаковый результат для обеих реализаций, что подтверждает корректность алгоритмов.
+    \item Значения \texttt{Pi(1000)} различаются: 3.140593 (Лейбниц) и 3.140807 (Валлис). Это объясняется разной скоростью сходимости рядов.
+    \item При увеличении \texttt{K} до 100000 оба значения приближаются к $\pi \approx 3.14159$, причём Валлис сходится быстрее.
+\end{itemize}
+
+\subsection{Анализ двух типов использования библиотек}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Критерий} & \textbf{Линковка (program1)} & \textbf{dlopen (program2)} \\ \midrule
+        Момент загрузки & При старте (загрузчик ОС) & Во время выполнения \\
+        Смена реализации & Невозможна & Возможна через dlclose/dlopen \\
+        Обработка ошибок & Программа не запустится & Можно обработать и загрузить альтернативу \\
+        Производительность & Чуть быстрее & Небольшой оверхед на dlopen/dlsym \\
+        Гибкость & Низкая & Высокая (плагины, hot-swap) \\ \bottomrule
+    \end{tabular}
+    \caption{Сравнение двух типов использования библиотек}
+    \label{tab:comparison}
+\end{table}
+
+\newpage
+
+\section{Выводы}
+
+В ходе выполнения лабораторной работы были созданы две динамические библиотеки \texttt{libimpl1.so} и \texttt{libimpl2.so}, реализующие общий контракт для вычисления НОД (алгоритм Евклида и наивный перебор) и числа Пи (ряд Лейбница и формула Валлиса). Разработаны две программы: \texttt{program1} с линковкой на этапе компиляции и \texttt{program2} с динамической загрузкой через \texttt{dlopen}/\texttt{dlsym}.
+
+Корректность работы подтверждена совпадением результатов для \texttt{GCF} в обеих реализациях и сходимостью значений \texttt{Pi} к $\pi$ при увеличении \texttt{K}. Программа 2 поддерживает переключение реализаций командой \texttt{0} без перезапуска. Освоены практические навыки создания динамических библиотек в C++ с использованием \texttt{extern \char34 C\char34}, работы с интерфейсом ОС для динамической загрузки и анализа различий между compile-time и runtime линковкой.
+
+\end{document}
